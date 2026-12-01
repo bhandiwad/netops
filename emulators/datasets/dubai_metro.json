@@ -1135,7 +1135,9 @@
         "CELL-MRN01-B3-S1"
       ],
       "downstream_tails": [],
-      "battery_backup_hours": 4.0
+      "battery_backup_hours": 4.0,
+      "backup_backhaul_type": "satellite_leo",
+      "backup_link_id": "SAT-LEO-MRN-01"
     },
     {
       "id": "RAN_DSO_MW1",
@@ -1467,6 +1469,18 @@
       "summary": "Third-party contractor damages duct D-DG-EGB outside DIFC Gate Chamber (J_DG). Emirates Gulf Bank HQ purchased a Platinum 'Dual-POP Diverse 10G L3VPN' (primary to DIFC POP, secondary to Business Bay POP), but Lepton GIS geometry reveals both cables CBL-DIFC-EGB-01 and CBL-BB-EGB-01 enter the same last-mile chamber J_DG\u2014taking down both legs simultaneously.",
       "fault_type": "duct_cut",
       "target_duct": "D-DG-EGB",
+      "cut_ratio": 0.45
+    },
+    {
+      "id": "mrn_backhaul_cut_satellite_failover",
+      "title": "Hub Site Backhaul Fibre Cut with LEO Satellite Failover (Jebel Ali - Marina)",
+      "category": "Fibre Cut / Satellite Backup",
+      "operators": [
+        "uae_converged"
+      ],
+      "summary": "Trench work severs trunk CBL-JBL-MRN-01. It is the fibre backhaul of 5G hub site RAN_MRN_HUB, whose LEO satellite backup terminal (SAT-LEO-MRN-01) takes over: the site stays on air at reduced capacity and higher latency, so its cells are not counted as an outage. The same trunk also carries Jebel Ali Logistics Cloud's Platinum 100G wavelength, whose working and protect legs share it (hidden SRLG), so that circuit is fully down and drives the P1 SLA exposure and splice dispatch.",
+      "fault_type": "fibre_cut",
+      "target_cable": "CBL-JBL-MRN-01",
       "cut_ratio": 0.45
     },
     {

@@ -83,17 +83,18 @@ Switchable in real time from the top navigation bar across **UAE — Dubai Metro
 | **UAE — Dubai Metro** (`AED`) | **Converged 4G/5G + Fibre + Enterprise** | Full 6-layer stack: OSP fibre, Ciena/Nokia DWDM, Cisco/Juniper IP/MPLS, Ericsson/Nokia 5G RAN hub-and-tail sites, GPON FTTH, and Enterprise SLAs. |
 | **UAE — Dubai Metro** (`AED`) | **Subsea CLS + 400G DCI + Wholesale** | Subsea Cable Landing Station (`CLS`), Power Feed Equipment (`PFE`) high-voltage shunt fault isolation, Coherent OTDR (`C-OTDR`) repeater span localization, and Pre-FEC BER tracking. |
 
-### Seven Verified End-to-End Fault Scenarios
+### Eight Verified End-to-End Fault Scenarios
 
 | # | Scenario | Classifier Plugin | Root Cause Isolated & Gated Actions |
 | :-: | :--- | :--- | :--- |
 | **1** | **Metro Trunk Fibre Cut + Hidden SRLG Backup Failure** | `physical_fiber_duct_cut` | Reflective `.sor` break on 144F trunk (`7,780m` optical → `7,591m` trench, avoiding `189m` dig error); dynamically computes disjoint inland Dijkstra reroute + ServiceNow FSM crew dispatch. |
 | **2** | **Dual-Homed Bank HQ Outage via Shared Manhole Chamber** | `physical_fiber_duct_cut` | Civil trench damage severs dual cables inside shared duct `D-DG-EGB` / chamber `J_DG`, exposing hidden SRLG breach on dual-homed bank L3VPN. |
-| **3** | **Premises Power Blackout ('Dying Gasp') vs. Fibre Cut** | `power_dying_gasp` | G.984 `dying-gasp` burst + live 1625nm `.sor` continuity check confirms utility AC blackout → **suppresses false OSP splicing truck roll**. |
-| **4** | **Pre-Failure DWDM Optical OSNR & Pre-FEC BER Degradation** | `optical_degradation_tca` | Pre-FEC BER (`8.4e-4`) & OSNR (`14.2 dB`) TCA matched to `+4.8 dB` non-reflective pinched splice → proactively shifts 100G wave before FEC cliff. |
-| **5** | **5G Hub Site Rectifier AC Loss & Battery LVD Countdown** | `ran_site_power_lvd` | Commercial AC loss at 5G hub site (`44.1V` approaching `43.2V` LVD, `36m` left before 3-site cascade) → dispatches emergency mobile diesel generator. |
-| **6** | **80 GHz E-Band Microwave Rain-Fade vs. Hardware Fault** | `microwave_weather_fade` | `42 mm/hr` rain squall attenuates 80 GHz link (`-69.4 dBm`) with automatic `ACM -> QPSK` downshift → **suppresses false tower-climber ODU replacement**. |
-| **7** | **Subsea Wet-Plant Repeater Shunt & C-OTDR Localization** | `subsea_wetplant_shunt` | CLS `PFE` voltage drop (`+2,890V`, `318.5mA` earth leakage) + `C-OTDR` shunt at `412.6 km` → stages single-end PFE feed & terrestrial DCI wave reroute. |
+| **3** | **Hub Site Backhaul Fibre Cut with LEO Satellite Failover** | `physical_fiber_duct_cut` | Fibre cut on a trunk that is also a 5G hub site's backhaul; the site's satellite backup terminal takes over, so it is reported **on satellite backup (degraded), not down**, and its cells are left out of the outage count. A Platinum 100G wave sharing the trunk (hidden SRLG) still goes fully down and drives the splice dispatch. |
+| **4** | **Premises Power Blackout ('Dying Gasp') vs. Fibre Cut** | `power_dying_gasp` | G.984 `dying-gasp` burst + live 1625nm `.sor` continuity check confirms utility AC blackout → **suppresses false OSP splicing truck roll**. |
+| **5** | **Pre-Failure DWDM Optical OSNR & Pre-FEC BER Degradation** | `optical_degradation_tca` | Pre-FEC BER (`8.4e-4`) & OSNR (`14.2 dB`) TCA matched to `+4.8 dB` non-reflective pinched splice → proactively shifts 100G wave before FEC cliff. |
+| **6** | **5G Hub Site Rectifier AC Loss & Battery LVD Countdown** | `ran_site_power_lvd` | Commercial AC loss at 5G hub site (`44.1V` approaching `43.2V` LVD, `36m` left before 3-site cascade) → dispatches emergency mobile diesel generator. |
+| **7** | **80 GHz E-Band Microwave Rain-Fade vs. Hardware Fault** | `microwave_weather_fade` | `42 mm/hr` rain squall attenuates 80 GHz link (`-69.4 dBm`) with automatic `ACM -> QPSK` downshift → **suppresses false tower-climber ODU replacement**. |
+| **8** | **Subsea Wet-Plant Repeater Shunt & C-OTDR Localization** | `subsea_wetplant_shunt` | CLS `PFE` voltage drop (`+2,890V`, `318.5mA` earth leakage) + `C-OTDR` shunt at `412.6 km` → stages single-end PFE feed & terrestrial DCI wave reroute. |
 
 ---
 
@@ -139,7 +140,7 @@ Switchable in real time from the top navigation bar across **UAE — Dubai Metro
 │       ├── views/                  # WorkspaceView, TopologyView, TelemetryView, ConnectorsView
 │       └── components/             # OspMap, OtdrTracePanel, MultiLayerGraph, ConfigModals
 ├── tests/
-│   ├── test_noc_copilot.py         # Binary .sor, all 7 scenarios, 3GPP XML & 10k storm tests
+│   ├── test_noc_copilot.py         # Binary .sor, all 8 scenarios, 3GPP XML & 10k storm tests
 │   └── test_architecture_and_graph.py # Anti-hardcoding, Dijkstra reroute & concurrent multi-fault tests
 └── docs/                           # 01..04 Developer Onboarding & Architecture Guides
 ```

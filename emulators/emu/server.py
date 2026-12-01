@@ -201,6 +201,8 @@ def _init_baseline_traces_and_pm() -> None:
             "vendor": site["vendor"],
             "pop_anchor": site["pop_anchor"],
             "backhaul_type": site["backhaul_type"],
+            "backup_backhaul_type": site.get("backup_backhaul_type"),
+            "backup_link_id": site.get("backup_link_id"),
             "cells": site["cells"],
             "operational_state": "ENABLED_NORMAL",
             "dl_prb_util_pct": 54.2 if "HUB" in site["id"] else 38.6,
@@ -303,7 +305,9 @@ async def _publish_alarms_to_kafka_and_webhook(
     if not skip_webhook:
         try:
             async with httpx.AsyncClient(timeout=4.0) as client:
-                await client.post(COPILOT_WEBHOOK_URL, json={"alarms": alarms})
+                token = os.getenv("NOC_INGEST_TOKEN", "")
+                headers = {"Authorization": f"Bearer {token}"} if token else {}
+                await client.post(COPILOT_WEBHOOK_URL, json={"alarms": alarms}, headers=headers)
         except Exception:
             pass
 
@@ -580,10 +584,52 @@ def _synthesize_cable_cut_alarms(cable_id: str, cut_ratio: float, scenario_id: s
                 )
 
     # 5. Ericsson ENM / Nokia 4G/5G Mobile RAN Hub & Tail Site Alarms (if RAN backhaul shares cable/duct)
+    def _fail_over_to_satellite(site: dict[str, Any], lost_path: str) -> bool:
+        """A site with a satellite backup terminal stays on air when its backhaul path is lost.
+
+        Raises a MAJOR failover alarm (cells remain in service at reduced capacity) instead of an
+        outage; tails riding a failed-over hub keep service through it. Returns False without a backup.
+        """
+        backup_type = site.get("backup_backhaul_type") or ""
+        if not backup_type.startswith("satellite"):
+            return False
+        sat_link = site.get("backup_link_id")
+        RAN_PM_STATE[site["id"]].update({
+            "operational_state": "DEGRADED_SATELLITE_BACKUP",
+            "updated_at": _now_iso(),
+        })
+        add_alarm(
+            source_oem=site["controller"],
+            protocol="3GPP-TMF642",
+            layer="mobile_ran",
+            resource_id=site["id"],
+            node_id=site["id"],
+            severity="MAJOR",
+            specific_problem="BACKHAUL_FAILOVER_TO_SATELLITE",
+            probable_cause="Primary Fibre Backhaul Down; Satellite Backup Active",
+            raw_text=(
+                f"{site['name']}: {lost_path} down; traffic switched to satellite backup {sat_link}. "
+                f"{len(site['cells'])} cells remain in service at reduced capacity and higher latency"
+            ),
+            extra={
+                "cells": site["cells"],
+                "hub_site": site["id"],
+                "backup_backhaul_type": backup_type,
+                "backup_link_id": sat_link,
+            },
+        )
+        return True
+
     cut_ducts = set(cinfo["duct_ids"])
     for rsite in RAN_SITES:
         bh_cable = rsite.get("backhaul_cable")
         if bh_cable == cable_id or (bh_cable in cables_by_id and set(cables_by_id[bh_cable]["duct_ids"]) & cut_ducts):
+            if _fail_over_to_satellite(rsite, f"primary fibre backhaul {bh_cable}"):
+                continue
+            RAN_PM_STATE[rsite["id"]].update({
+                "operational_state": "DISABLED_BACKHAUL_DOWN",
+                "updated_at": _now_iso(),
+            })
             add_alarm(
                 source_oem=rsite["controller"],
                 protocol="3GPP-TMF642",
@@ -602,7 +648,13 @@ def _synthesize_cable_cut_alarms(cable_id: str, cut_ratio: float, scenario_id: s
             # Cascade downstream daisy-chained tail sites!
             for tail_id in rsite.get("downstream_tails", []):
                 tail_site = next((s for s in RAN_SITES if s["id"] == tail_id), None)
+                if tail_site and _fail_over_to_satellite(tail_site, f"backhaul via hub {rsite['id']}"):
+                    continue
                 if tail_site:
+                    RAN_PM_STATE[tail_site["id"]].update({
+                        "operational_state": "DISABLED_BACKHAUL_DOWN",
+                        "updated_at": _now_iso(),
+                    })
                     add_alarm(
                         source_oem=tail_site["controller"],
                         protocol="3GPP-TMF642",

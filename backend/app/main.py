@@ -9,18 +9,20 @@ human-approved northbound actions.
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import os
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from shared.sor_codec import parse_sor_bytes
+from .adapters.nnmi import nnmi_incidents_to_alarms
 from .adapters.registry import (
     DatabaseBackedOtdrAdapter,
     get_connectors_map,
@@ -39,11 +41,13 @@ from .db import get_conn, init_db, log_audit
 from .routing import (
     audit_all_srlg_diversity,
     build_multilayer_dependency_graph,
+    load_normalized_inventory,
     run_10k_alarm_storm_benchmark,
 )
 from .schemas import (
     ConnectorUpdatePayload,
     LlmConfigPayload,
+    NnmiIncidentBatch,
     StormBenchmarkPayload,
     TriggerFaultPayload,
 )
@@ -234,7 +238,7 @@ async def get_overview() -> dict[str, Any]:
                     'oms_links', COALESCE((SELECT json_agg(t) FROM oms_links t), '[]'::json),
                     'wavelengths', COALESCE((SELECT json_agg(t) FROM optical_channels t), '[]'::json),
                     'ip_links', COALESCE((SELECT json_agg(t) FROM ip_links t), '[]'::json),
-                    'ran_sites', COALESCE((SELECT json_agg(t) FROM (SELECT id, name, vendor, controller_id, pop_anchor, hub_site_id, backhaul_type, backhaul_cable_id, mw_link_id, cells_json, downstream_tails_json, battery_backup_hours, lat, lon, pm_json FROM ran_sites) t), '[]'::json),
+                    'ran_sites', COALESCE((SELECT json_agg(t) FROM (SELECT id, name, vendor, controller_id, pop_anchor, hub_site_id, backhaul_type, backhaul_cable_id, mw_link_id, backup_backhaul_type, backup_link_id, cells_json, downstream_tails_json, battery_backup_hours, lat, lon, pm_json FROM ran_sites) t), '[]'::json),
                     'gpon_clusters', COALESCE((SELECT json_agg(t) FROM gpon_clusters t), '[]'::json),
                     'subsea_cables', COALESCE((SELECT json_agg(t) FROM subsea_cables t), '[]'::json),
                     'sla_tiers', COALESCE((SELECT json_agg(t) FROM sla_tiers t), '[]'::json),
@@ -497,13 +501,50 @@ class Tmf642AlarmBatch(BaseModel):
     alarms: list[dict[str, Any]]
 
 
-@app.post("/api/v1/ingest/tmf642")
+def require_ingest_token(authorization: str | None = Header(default=None)) -> None:
+    """Shared-secret check for machine-to-machine alarm ingest (TMF642 webhook, NNMi bridge).
+
+    Enforced only when NOC_INGEST_TOKEN is set, so local demos keep working unchanged.
+    Callers send `Authorization: Bearer <token>`.
+    """
+    expected = os.getenv("NOC_INGEST_TOKEN", "")
+    if not expected:
+        return
+    supplied = (authorization or "").removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(supplied.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Missing or invalid ingest token")
+
+
+@app.post("/api/v1/ingest/tmf642", dependencies=[Depends(require_ingest_token)])
 async def ingest_tmf642(batch: Tmf642AlarmBatch) -> dict[str, Any]:
     incidents = await correlate_alarms_into_incidents(batch.alarms)
     invalidate_overview_cache()
     return {
         "status": "correlated",
         "incident_id": incidents[0]["incident_id"] if incidents else None,
+        "incident_ids": [i["incident_id"] for i in incidents],
+    }
+
+
+@app.post("/api/v1/ingest/nnmi", dependencies=[Depends(require_ingest_token)])
+async def ingest_nnmi(batch: NnmiIncidentBatch) -> dict[str, Any]:
+    """OpenText NNMi bridge: map NNMi incidents onto inventory resources, then correlate."""
+    mapped = nnmi_incidents_to_alarms(
+        [i.model_dump() for i in batch.incidents],
+        load_normalized_inventory(),
+    )
+    incidents = await correlate_alarms_into_incidents(mapped["alarms"])
+    log_audit(
+        "nnmi_bridge",
+        "INGEST_NNMI_INCIDENTS",
+        "NNMI",
+        {"received": len(batch.incidents), **mapped["report"], "incidents_created": len(incidents)},
+    )
+    invalidate_overview_cache()
+    return {
+        "status": "correlated",
+        "received": len(batch.incidents),
+        "mapping": mapped["report"],
         "incident_ids": [i["incident_id"] for i in incidents],
     }
 

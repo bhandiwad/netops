@@ -389,11 +389,12 @@ async def sync_all_connectors(
                             """
                             INSERT INTO ran_sites (
                                 id, name, vendor, controller_id, pop_anchor, hub_site_id,
-                                backhaul_type, backhaul_cable_id, mw_link_id, cells_json,
-                                downstream_tails_json, battery_backup_hours, lat, lon, geom
+                                backhaul_type, backhaul_cable_id, mw_link_id, backup_backhaul_type,
+                                backup_link_id, cells_json, downstream_tails_json, battery_backup_hours,
+                                lat, lon, geom
                             )
                             VALUES (
-                                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                                 CASE WHEN %s IS NOT NULL THEN ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326) ELSE NULL END
                             )
                             ON CONFLICT (id) DO UPDATE SET
@@ -402,6 +403,8 @@ async def sync_all_connectors(
                                 backhaul_type = EXCLUDED.backhaul_type,
                                 backhaul_cable_id = EXCLUDED.backhaul_cable_id,
                                 mw_link_id = EXCLUDED.mw_link_id,
+                                backup_backhaul_type = EXCLUDED.backup_backhaul_type,
+                                backup_link_id = EXCLUDED.backup_link_id,
                                 cells_json = EXCLUDED.cells_json,
                                 downstream_tails_json = EXCLUDED.downstream_tails_json,
                                 lat = EXCLUDED.lat,
@@ -418,6 +421,8 @@ async def sync_all_connectors(
                                 rsite["backhaul_type"],
                                 rsite.get("backhaul_cable"),
                                 rsite.get("mw_link_id"),
+                                rsite.get("backup_backhaul_type"),
+                                rsite.get("backup_link_id"),
                                 json.dumps(rsite["cells"]),
                                 json.dumps(rsite.get("downstream_tails", [])),
                                 float(rsite.get("battery_backup_hours", 4.0)),

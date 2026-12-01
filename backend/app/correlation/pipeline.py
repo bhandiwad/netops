@@ -112,6 +112,8 @@ def _compute_cluster_impact(
             "problem": a.specific_problem,
             "cells": (a.extra or {}).get("cells", []),
             "is_cascaded_tail": "TAIL" in a.specific_problem,
+            # Set when the site failed over to a backup link (e.g. satellite): its cells stay in service.
+            "on_backup": (a.extra or {}).get("backup_backhaul_type"),
         }
         for a in ran_alarms
     ]
@@ -176,7 +178,7 @@ def _compute_cluster_impact(
         "four_hour_sla_exposure_aed": total_penalty_per_hour_aed * 4,
         "impacted_services": impacted_services,
         "impacted_ran_sites": impacted_ran_sites,
-        "impacted_5g_cell_count": sum(len(r["cells"]) for r in impacted_ran_sites),
+        "impacted_5g_cell_count": sum(len(r["cells"]) for r in impacted_ran_sites if not r["on_backup"]),
         "alarm_collapse_ratio": f"{len(cluster.alarms)} alarms -> 1 root cause",
         "alarms_by_oem": _count_by_attr(cluster.alarms, "source_oem"),
         "alarms_by_layer": _count_by_attr(cluster.alarms, "layer"),
@@ -250,6 +252,12 @@ def _assemble_proposed_actions(
     return [a.model_dump() for a in actions]
 
 
+def _link_label(link_type: str) -> str:
+    """`satellite_leo` -> `satellite (LEO)`."""
+    kind, _, variant = str(link_type).partition("_")
+    return f"{kind} ({variant.upper()})" if variant else kind
+
+
 async def generate_ai_copilot_analysis(
     *,
     incident_id: str,
@@ -292,6 +300,18 @@ async def generate_ai_copilot_analysis(
     )
 
     currency = str(impact_bundle.get("currency") or "AED")
+    ran_sites = impact_bundle.get("impacted_ran_sites") or []
+    on_backup = [r for r in ran_sites if r.get("on_backup")]
+    others = [r for r in ran_sites if not r.get("on_backup")]
+    ran_parts = [
+        f"{r['site_id']} running on {_link_label(r['on_backup'])} backup ({len(r['cells'])} cells still in service)"
+        for r in on_backup
+    ]
+    if others:
+        ran_parts.append(
+            f"{len(others)} {'other ' if on_backup else ''}site(s) affected ({impact_bundle['impacted_5g_cell_count']} cells)"
+        )
+    ran_line = f"- **Mobile Sites:** {'; '.join(ran_parts)}.\n" if ran_parts else ""
     deterministic_mop = (
         f"### Executive Diagnosis (Grounded in {len(alarms)} Multi-Layer Telemetry Events)\n"
         f"- **Root Cause:** `{root_cause_type}` on **{root_cause_resource}**.\n"
@@ -301,7 +321,8 @@ async def generate_ai_copilot_analysis(
         f"- **SRLG & Redundancy Audit:** {srlg_text}\n"
         f"- **Commercial SLA Exposure:** **{impact_bundle['impacted_service_count']} enterprise services** affected "
         f"(**{currency} {impact_bundle['total_sla_penalty_per_hour_aed']:,}/hr** penalty risk; "
-        f"**{currency} {impact_bundle['four_hour_sla_exposure_aed']:,}** over 4-hour Platinum MTTR window).\n\n"
+        f"**{currency} {impact_bundle['four_hour_sla_exposure_aed']:,}** over 4-hour Platinum MTTR window).\n"
+        f"{ran_line}\n"
         f"### Recommended Method of Procedure (Ref: `{matched_rb['id']}` — *{matched_rb['title']}*)\n"
         f"{matched_rb['procedure_md']}"
     )
@@ -367,6 +388,74 @@ async def generate_ai_copilot_analysis(
     }
 
 
+def _load_existing_incidents(incident_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """Status and stored alarms of incidents that already exist, in one round-trip."""
+    if not incident_ids:
+        return {}
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT i.incident_id, i.status,
+                       COALESCE(json_agg(a.*) FILTER (WHERE a.alarm_id IS NOT NULL), '[]'::json) AS alarms
+                FROM incidents i LEFT JOIN alarms a ON a.incident_id = i.incident_id
+                WHERE i.incident_id = ANY(%s)
+                GROUP BY i.incident_id, i.status
+                """,
+                (incident_ids,),
+            )
+            return {r["incident_id"]: {"status": r["status"], "alarms": r["alarms"]} for r in cur.fetchall()}
+
+
+def _merge_stored_alarms(
+    cluster: CausalCluster,
+    stored_alarms: list[dict[str, Any]],
+    inv: dict[str, Any],
+) -> CausalCluster:
+    """Widen a new cluster with the alarms its open incident already holds, keeping its id."""
+    new_ids = {a.alarm_id for a in cluster.alarms}
+    combined = [a for a in stored_alarms if a["alarm_id"] not in new_ids] + [a.model_dump() for a in cluster.alarms]
+    merged = cluster_alarms_by_dependency_graph(combined, inv)
+    return CausalCluster(
+        cluster_id=cluster.cluster_id,
+        anchor_resource_id=cluster.anchor_resource_id,
+        alarms=[a for c in merged for a in c.alarms],
+        involved_resources=set().union(*(c.involved_resources for c in merged)),
+        involved_cables=set().union(*(c.involved_cables for c in merged)),
+        involved_nodes=set().union(*(c.involved_nodes for c in merged)),
+    )
+
+
+def _alarm_insert(cur: Any, a: Any, incident_id: str) -> bytes:
+    return cur.mogrify(
+        """
+        INSERT INTO alarms (
+            alarm_id, incident_id, scenario_id, source_oem, protocol, layer,
+            resource_id, node_id, severity, specific_problem, probable_cause,
+            raw_text, raised_at, extra_json
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (alarm_id) DO NOTHING
+        """,
+        (
+            a.alarm_id,
+            incident_id,
+            a.scenario_id,
+            a.source_oem,
+            a.protocol,
+            a.layer,
+            a.resource_id,
+            a.node_id,
+            a.severity,
+            a.specific_problem,
+            a.probable_cause,
+            a.raw_text,
+            a.raised_at,
+            json.dumps(a.extra),
+        ),
+    )
+
+
 async def correlate_alarms_into_incidents(raw_alarms: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Partition incoming alarms into independent graph clusters and correlate each into an Incident."""
     if not raw_alarms:
@@ -378,9 +467,43 @@ async def correlate_alarms_into_incidents(raw_alarms: list[dict[str, Any]]) -> l
     all_srlg = audit_all_srlg_diversity(inv)
 
     created_incidents: list[dict[str, Any]] = []
+    existing = _load_existing_incidents([f"INC-{c.cluster_id}" for c in clusters])
 
     for cluster in clusters:
-        incident_id = f"INC-{cluster.cluster_id[:18]}"
+        incident_id = f"INC-{cluster.cluster_id}"
+        prior = existing.get(incident_id)
+        if prior and prior["status"] != "PENDING_APPROVAL":
+            # Engineers already acted on this incident: attach the new evidence only, and keep
+            # its status, analysis, proposed and executed actions exactly as they were.
+            with get_conn() as conn:
+                with conn.cursor() as cur:
+                    stmts = [_alarm_insert(cur, a, incident_id) for a in cluster.alarms]
+                    stmts.append(
+                        cur.mogrify(
+                            """
+                            UPDATE incidents
+                            SET alarm_count = (SELECT count(*) FROM alarms WHERE incident_id = %s),
+                                updated_at = NOW()
+                            WHERE incident_id = %s
+                            """,
+                            (incident_id, incident_id),
+                        )
+                    )
+                    cur.execute(b";\n".join(stmts))
+            log_audit(
+                actor="correlation_pipeline",
+                action_type="INCIDENT_ALARMS_ATTACHED",
+                target_id=incident_id,
+                detail={"status": prior["status"], "alarm_ids": [a.alarm_id for a in cluster.alarms]},
+            )
+            detail = get_incident_detail(incident_id)
+            if detail:
+                created_incidents.append(detail)
+            continue
+        if prior:
+            # Still awaiting approval: re-analyse on everything the incident holds plus the new alarms.
+            cluster = _merge_stored_alarms(cluster, prior["alarms"], inv)
+
         hypothesis = await evaluate_cluster_hypotheses(cluster, ctx)
         impact_bundle, impacted_srlg = _compute_cluster_impact(cluster, hypothesis, inv, all_srlg)
         proposed_actions = _assemble_proposed_actions(hypothesis, impact_bundle)
@@ -399,36 +522,7 @@ async def correlate_alarms_into_incidents(raw_alarms: list[dict[str, Any]]) -> l
 
         with get_conn() as conn:
             with conn.cursor() as cur:
-                stmts: list[bytes] = [
-                    cur.mogrify(
-                        """
-                        INSERT INTO alarms (
-                            alarm_id, incident_id, scenario_id, source_oem, protocol, layer,
-                            resource_id, node_id, severity, specific_problem, probable_cause,
-                            raw_text, raised_at, extra_json
-                        )
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (alarm_id) DO NOTHING
-                        """,
-                        (
-                            a.alarm_id,
-                            incident_id,
-                            a.scenario_id,
-                            a.source_oem,
-                            a.protocol,
-                            a.layer,
-                            a.resource_id,
-                            a.node_id,
-                            a.severity,
-                            a.specific_problem,
-                            a.probable_cause,
-                            a.raw_text,
-                            a.raised_at,
-                            json.dumps(a.extra),
-                        ),
-                    )
-                    for a in cluster.alarms
-                ]
+                stmts: list[bytes] = [_alarm_insert(cur, a, incident_id) for a in cluster.alarms]
                 stmts.append(
                     cur.mogrify(
                         """
@@ -438,10 +532,11 @@ async def correlate_alarms_into_incidents(raw_alarms: list[dict[str, Any]]) -> l
                             impact_json, srlg_findings_json, otdr_trace_json, ai_copilot_json,
                             proposed_actions_json, executed_actions_json, updated_at
                         )
-                        VALUES (%s, %s, 'PENDING_APPROVAL', 'CRITICAL', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, '[]'::jsonb, NOW())
+                        VALUES (%s, %s, 'PENDING_APPROVAL', 'CRITICAL', %s, %s, %s, %s,
+                                (SELECT count(*) FROM alarms WHERE incident_id = %s),
+                                %s, %s, %s, %s, %s, %s, '[]'::jsonb, NOW())
                         ON CONFLICT (incident_id) DO UPDATE SET
                             title = EXCLUDED.title,
-                            status = 'PENDING_APPROVAL',
                             root_cause_type = EXCLUDED.root_cause_type,
                             root_cause_resource = EXCLUDED.root_cause_resource,
                             root_cause_summary = EXCLUDED.root_cause_summary,
@@ -453,8 +548,8 @@ async def correlate_alarms_into_incidents(raw_alarms: list[dict[str, Any]]) -> l
                             otdr_trace_json = EXCLUDED.otdr_trace_json,
                             ai_copilot_json = EXCLUDED.ai_copilot_json,
                             proposed_actions_json = EXCLUDED.proposed_actions_json,
-                            executed_actions_json = '[]'::jsonb,
                             updated_at = NOW()
+                        WHERE incidents.status = 'PENDING_APPROVAL'
                         """,
                         (
                             incident_id,
@@ -463,7 +558,7 @@ async def correlate_alarms_into_incidents(raw_alarms: list[dict[str, Any]]) -> l
                             hypothesis.root_cause_resource,
                             hypothesis.summary,
                             hypothesis.confidence,
-                            len(cluster.alarms),
+                            incident_id,
                             json.dumps(hypothesis.fault_location),
                             json.dumps(impact_bundle),
                             json.dumps(impacted_srlg),

@@ -214,7 +214,14 @@ export interface IncidentImpact {
   total_sla_penalty_per_hour_aed: number;
   four_hour_sla_exposure_aed: number;
   impacted_services: ImpactedService[];
-  impacted_ran_sites: { site_id: string; problem: string; cells: string[]; is_cascaded_tail: boolean }[];
+  impacted_ran_sites: {
+    site_id: string;
+    problem: string;
+    cells: string[];
+    is_cascaded_tail: boolean;
+    /** Backup link type the site failed over to (e.g. `satellite_leo`); its cells stay in service. */
+    on_backup?: string | null;
+  }[];
   impacted_5g_cell_count: number;
   alarm_collapse_ratio: string;
   alarms_by_oem: Record<string, number>;
@@ -307,6 +314,8 @@ export interface RanSitePm {
   vendor: string;
   pop_anchor: string;
   backhaul_type: string;
+  backup_backhaul_type?: string | null;
+  backup_link_id?: string | null;
   cells: string[];
   operational_state: string;
   dl_prb_util_pct: number;
