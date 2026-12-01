@@ -1118,7 +1118,7 @@
       "operators": [
         "in_ran_converged"
       ],
-      "summary": "Road widening on NH-48 severs CBL-GGN-AERO-01, the fibre backhaul of 5G hub site RAN_GGN_HUB. The site's LEO satellite backup terminal (SAT-LEO-GGN-01) takes over: the site stays on air at reduced capacity and higher latency instead of going dark, so its cells are not counted as an outage while the splice crew is dispatched.",
+      "summary": "Road widening on NH-48 severs trunk CBL-GGN-AERO-01. It is the fibre backhaul of 5G hub site RAN_GGN_HUB, whose LEO satellite backup terminal (SAT-LEO-GGN-01) takes over: the site stays on air at reduced capacity and higher latency, so its cells are not counted as an outage. The same trunk also carries Yamuna Hyperscale AI Cloud DC's Platinum 100G wavelength, whose working and protect legs share it (hidden SRLG), so that circuit is fully down and drives the P1 SLA exposure and splice dispatch.",
       "fault_type": "fibre_cut",
       "target_cable": "CBL-GGN-AERO-01",
       "cut_ratio": 0.45

@@ -1478,7 +1478,7 @@
       "operators": [
         "uae_converged"
       ],
-      "summary": "Trench work severs CBL-JBL-MRN-01, the fibre backhaul of 5G hub site RAN_MRN_HUB. The site's LEO satellite backup terminal (SAT-LEO-MRN-01) takes over: the site stays on air at reduced capacity and higher latency instead of going dark, so its cells are not counted as an outage while the splice crew is dispatched.",
+      "summary": "Trench work severs trunk CBL-JBL-MRN-01. It is the fibre backhaul of 5G hub site RAN_MRN_HUB, whose LEO satellite backup terminal (SAT-LEO-MRN-01) takes over: the site stays on air at reduced capacity and higher latency, so its cells are not counted as an outage. The same trunk also carries Jebel Ali Logistics Cloud's Platinum 100G wavelength, whose working and protect legs share it (hidden SRLG), so that circuit is fully down and drives the P1 SLA exposure and splice dispatch.",
       "fault_type": "fibre_cut",
       "target_cable": "CBL-JBL-MRN-01",
       "cut_ratio": 0.45

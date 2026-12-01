@@ -113,7 +113,7 @@ def _compute_cluster_impact(
             "cells": (a.extra or {}).get("cells", []),
             "is_cascaded_tail": "TAIL" in a.specific_problem,
             # Set when the site failed over to a backup link (e.g. satellite): its cells stay in service.
-            "on_backup": (a.extra or {}).get("backup_backhaul_type") if "FAILOVER" in a.specific_problem else None,
+            "on_backup": (a.extra or {}).get("backup_backhaul_type"),
         }
         for a in ran_alarms
     ]
@@ -252,6 +252,12 @@ def _assemble_proposed_actions(
     return [a.model_dump() for a in actions]
 
 
+def _link_label(link_type: str) -> str:
+    """`satellite_leo` -> `satellite (LEO)`."""
+    kind, _, variant = str(link_type).partition("_")
+    return f"{kind} ({variant.upper()})" if variant else kind
+
+
 async def generate_ai_copilot_analysis(
     *,
     incident_id: str,
@@ -294,6 +300,18 @@ async def generate_ai_copilot_analysis(
     )
 
     currency = str(impact_bundle.get("currency") or "AED")
+    ran_sites = impact_bundle.get("impacted_ran_sites") or []
+    on_backup = [r for r in ran_sites if r.get("on_backup")]
+    others = [r for r in ran_sites if not r.get("on_backup")]
+    ran_parts = [
+        f"{r['site_id']} running on {_link_label(r['on_backup'])} backup ({len(r['cells'])} cells still in service)"
+        for r in on_backup
+    ]
+    if others:
+        ran_parts.append(
+            f"{len(others)} {'other ' if on_backup else ''}site(s) affected ({impact_bundle['impacted_5g_cell_count']} cells)"
+        )
+    ran_line = f"- **Mobile Sites:** {'; '.join(ran_parts)}.\n" if ran_parts else ""
     deterministic_mop = (
         f"### Executive Diagnosis (Grounded in {len(alarms)} Multi-Layer Telemetry Events)\n"
         f"- **Root Cause:** `{root_cause_type}` on **{root_cause_resource}**.\n"
@@ -303,7 +321,8 @@ async def generate_ai_copilot_analysis(
         f"- **SRLG & Redundancy Audit:** {srlg_text}\n"
         f"- **Commercial SLA Exposure:** **{impact_bundle['impacted_service_count']} enterprise services** affected "
         f"(**{currency} {impact_bundle['total_sla_penalty_per_hour_aed']:,}/hr** penalty risk; "
-        f"**{currency} {impact_bundle['four_hour_sla_exposure_aed']:,}** over 4-hour Platinum MTTR window).\n\n"
+        f"**{currency} {impact_bundle['four_hour_sla_exposure_aed']:,}** over 4-hour Platinum MTTR window).\n"
+        f"{ran_line}\n"
         f"### Recommended Method of Procedure (Ref: `{matched_rb['id']}` — *{matched_rb['title']}*)\n"
         f"{matched_rb['procedure_md']}"
     )
