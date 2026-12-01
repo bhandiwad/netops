@@ -1,8 +1,9 @@
 """End-to-end verification tests for Phases 1–7 of the NOC Copilot:
 - Binary SR-4731 .sor codec & CRC-16 verification
 - PostGIS slack-loop spatial localization & SRLG diversity audit
-- All 7 scenarios (Fibre Cut, SRLG Chamber Cut, GPON Dying-Gasp, DWDM Pre-FEC BER,
-  5G Hub Battery LVD Countdown, 80GHz E-Band Rain Fade, Subsea PFE Shunt Fault)
+- All 8 scenarios (Fibre Cut, SRLG Chamber Cut, Hub Backhaul Cut with Satellite Failover,
+  GPON Dying-Gasp, DWDM Pre-FEC BER, 5G Hub Battery LVD Countdown, 80GHz E-Band Rain Fade,
+  Subsea PFE Shunt Fault)
 - pgvector semantic runbook cosine similarity search
 - 3GPP TS 32.435 XML PM counters & Multi-Layer Dependency Graph
 - 10,000-Alarm Storm Benchmark
@@ -102,7 +103,7 @@ def test_all_seven_scenarios_pgvector_and_storm_benchmark():
         assert ov_in["active_region"] == "india_ncr"
         assert ov_in["currency"] == "INR"
         assert set(ov_in["operator_profiles"].keys()) == {"in_metro_dci", "in_ran_converged"}
-        assert len(ov_in["scenarios"]) == 7
+        assert len(ov_in["scenarios"]) == 8
         assert len(ov_in["srlg_findings"]) >= 2
 
         for in_scen, expected_rc in [
@@ -151,7 +152,7 @@ def test_all_seven_scenarios_pgvector_and_storm_benchmark():
 
         ov = client.get(f"{COPILOT_URL}/api/v1/overview").json()
         assert len(ov["dependency_graph"]["nodes"]) > 10
-        assert len(ov["scenarios"]) == 7
+        assert len(ov["scenarios"]) == 8
         assert ov["background_noise"]["suppressed_total"] == 38
         trunk_cables = [c for c in ov["gis"]["cables"] if c["role"] == "trunk"]
         access_cables = [c for c in ov["gis"]["cables"] if c["role"] == "access"]

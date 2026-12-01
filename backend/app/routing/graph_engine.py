@@ -33,7 +33,7 @@ def load_normalized_inventory() -> dict[str, Any]:
                     'oms_links', COALESCE((SELECT json_agg(t) FROM oms_links t), '[]'::json),
                     'wavelengths', COALESCE((SELECT json_agg(t) FROM optical_channels t), '[]'::json),
                     'ip_links', COALESCE((SELECT json_agg(t) FROM ip_links t), '[]'::json),
-                    'ran_sites', COALESCE((SELECT json_agg(t) FROM (SELECT id, name, vendor, controller_id, pop_anchor, hub_site_id, backhaul_type, backhaul_cable_id, mw_link_id, cells_json, downstream_tails_json, battery_backup_hours, lat, lon, pm_json FROM ran_sites) t), '[]'::json),
+                    'ran_sites', COALESCE((SELECT json_agg(t) FROM (SELECT id, name, vendor, controller_id, pop_anchor, hub_site_id, backhaul_type, backhaul_cable_id, mw_link_id, backup_backhaul_type, backup_link_id, cells_json, downstream_tails_json, battery_backup_hours, lat, lon, pm_json FROM ran_sites) t), '[]'::json),
                     'gpon_clusters', COALESCE((SELECT json_agg(t) FROM gpon_clusters t), '[]'::json),
                     'subsea_cables', COALESCE((SELECT json_agg(t) FROM subsea_cables t), '[]'::json),
                     'sla_tiers', COALESCE((SELECT json_agg(t) FROM sla_tiers t), '[]'::json),

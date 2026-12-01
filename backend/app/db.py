@@ -221,6 +221,8 @@ CREATE TABLE IF NOT EXISTS ran_sites (
     backhaul_type TEXT NOT NULL,
     backhaul_cable_id TEXT,
     mw_link_id TEXT,
+    backup_backhaul_type TEXT,
+    backup_link_id TEXT,
     cells_json JSONB NOT NULL,
     downstream_tails_json JSONB NOT NULL,
     battery_backup_hours FLOAT DEFAULT 4.0,
@@ -482,6 +484,13 @@ def init_db() -> None:
                 cur.execute(f"ALTER TABLE runbooks ADD COLUMN embedding vector({EMBEDDING_DIM})")
 
             cur.execute(SCHEMA_SQL)
+            # Columns added after first release: bring existing databases up to date.
+            cur.execute(
+                """
+                ALTER TABLE ran_sites ADD COLUMN IF NOT EXISTS backup_backhaul_type TEXT;
+                ALTER TABLE ran_sites ADD COLUMN IF NOT EXISTS backup_link_id TEXT
+                """
+            )
 
             for c in default_connectors():
                 cur.execute(

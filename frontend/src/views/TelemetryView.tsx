@@ -69,10 +69,15 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
           {ranSitesPm.map((site) => {
-            const isCrit = site.operational_state !== 'ENABLED_NORMAL';
+            const onSatellite = site.operational_state === 'DEGRADED_SATELLITE_BACKUP';
+            const isCrit = site.operational_state !== 'ENABLED_NORMAL' && !onSatellite;
             const statusText =
               site.ac_mains_status === 'FAILED'
                 ? 'On Battery'
+                : site.operational_state === 'DISABLED_BACKHAUL_DOWN'
+                ? 'Backhaul Down'
+                : onSatellite
+                ? 'Satellite Backup'
                 : site.mw_rsl_dbm && site.mw_rsl_dbm < -55
                 ? 'Rain Fade'
                 : 'Healthy';
@@ -83,6 +88,8 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
                 className={`p-4 rounded-xl border space-y-3 ${
                   isCrit
                     ? 'border-rose-200 bg-rose-50/40 dark:border-rose-900/70 dark:bg-rose-950/20'
+                    : onSatellite
+                    ? 'border-amber-200 bg-amber-50/40 dark:border-amber-900/70 dark:bg-amber-950/20'
                     : 'border-slate-200/70 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/30'
                 }`}
               >
@@ -92,7 +99,7 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
                   </span>
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${
-                      isCrit ? 'bg-rose-500' : 'bg-emerald-500'
+                      isCrit ? 'bg-rose-500' : onSatellite ? 'bg-amber-500' : 'bg-emerald-500'
                     }`}
                     title={statusText}
                   />
@@ -105,6 +112,8 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
                       className={`font-medium ${
                         isCrit
                           ? 'text-rose-600 dark:text-rose-400'
+                          : onSatellite
+                          ? 'text-amber-600 dark:text-amber-400'
                           : 'text-emerald-600 dark:text-emerald-400'
                       }`}
                     >
@@ -135,6 +144,16 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
                       {site.battery_remaining_mins} min
                     </span>
                   </div>
+                  {site.backup_backhaul_type && (
+                    <div className="flex justify-between">
+                      <span>Backup link</span>
+                      <span className="font-mono text-slate-700 dark:text-slate-300">
+                        {site.backup_backhaul_type === 'satellite_leo'
+                          ? 'Satellite (LEO)'
+                          : site.backup_backhaul_type}
+                      </span>
+                    </div>
+                  )}
                   {site.mw_link_id && site.mw_acm_modulation && (
                     <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800 flex justify-between">
                       <span>Microwave</span>

@@ -825,7 +825,9 @@
         "CELL-GGN01-B3-S1"
       ],
       "downstream_tails": [],
-      "battery_backup_hours": 4.0
+      "battery_backup_hours": 4.0,
+      "backup_backhaul_type": "satellite_leo",
+      "backup_link_id": "SAT-LEO-GGN-01"
     },
     {
       "id": "RAN_EXP_MW1",
@@ -1108,6 +1110,18 @@
       "fault_type": "duct_cut",
       "target_duct": "D-KG-BNB",
       "cut_ratio": 0.48
+    },
+    {
+      "id": "ggn_backhaul_cut_satellite_failover",
+      "title": "Hub Site Backhaul Fibre Cut with LEO Satellite Failover (Gurugram - Aerocity)",
+      "category": "Fibre Cut / Satellite Backup",
+      "operators": [
+        "in_ran_converged"
+      ],
+      "summary": "Road widening on NH-48 severs CBL-GGN-AERO-01, the fibre backhaul of 5G hub site RAN_GGN_HUB. The site's LEO satellite backup terminal (SAT-LEO-GGN-01) takes over: the site stays on air at reduced capacity and higher latency instead of going dark, so its cells are not counted as an outage while the splice crew is dispatched.",
+      "fault_type": "fibre_cut",
+      "target_cable": "CBL-GGN-AERO-01",
+      "cut_ratio": 0.45
     },
     {
       "id": "okhla_dying_gasp_vs_cut",

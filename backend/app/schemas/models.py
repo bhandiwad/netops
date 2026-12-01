@@ -126,6 +126,7 @@ class ImpactedRanSite(BaseModel):
     problem: str
     cells: list[str]
     is_cascaded_tail: bool
+    on_backup: str | None = None
 
 
 class ImpactSummary(BaseModel):

@@ -112,6 +112,8 @@ def _compute_cluster_impact(
             "problem": a.specific_problem,
             "cells": (a.extra or {}).get("cells", []),
             "is_cascaded_tail": "TAIL" in a.specific_problem,
+            # Set when the site failed over to a backup link (e.g. satellite): its cells stay in service.
+            "on_backup": (a.extra or {}).get("backup_backhaul_type") if "FAILOVER" in a.specific_problem else None,
         }
         for a in ran_alarms
     ]
@@ -176,7 +178,7 @@ def _compute_cluster_impact(
         "four_hour_sla_exposure_aed": total_penalty_per_hour_aed * 4,
         "impacted_services": impacted_services,
         "impacted_ran_sites": impacted_ran_sites,
-        "impacted_5g_cell_count": sum(len(r["cells"]) for r in impacted_ran_sites),
+        "impacted_5g_cell_count": sum(len(r["cells"]) for r in impacted_ran_sites if not r["on_backup"]),
         "alarm_collapse_ratio": f"{len(cluster.alarms)} alarms -> 1 root cause",
         "alarms_by_oem": _count_by_attr(cluster.alarms, "source_oem"),
         "alarms_by_layer": _count_by_attr(cluster.alarms, "layer"),

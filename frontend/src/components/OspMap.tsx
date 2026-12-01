@@ -359,9 +359,9 @@ export const OspMap: React.FC<OspMapProps> = ({
       const impactedCustomerIds = new Set<string>(
         (activeIncident?.impact?.impacted_services || []).map((s: any) => String(s.customer_id || ''))
       );
-      const impactedRanIds = new Set<string>(
-        (activeIncident?.impact?.impacted_ran_sites || []).map((r: any) => String(r.site_id || ''))
-      );
+      const impactedRan = activeIncident?.impact?.impacted_ran_sites || [];
+      const impactedRanIds = new Set<string>(impactedRan.filter((r) => !r.on_backup).map((r) => String(r.site_id)));
+      const onBackupRanIds = new Set<string>(impactedRan.filter((r) => r.on_backup).map((r) => String(r.site_id)));
 
       // Subtle manhole dots
       if (showManholes) {
@@ -439,16 +439,21 @@ export const OspMap: React.FC<OspMapProps> = ({
           markersRef.current.push(marker);
         } else if (ninfo.kind === 'cellsite' && showMobilePack && showRanSites) {
           const isDown = impactedRanIds.has(nid);
+          const onBackup = onBackupRanIds.has(nid);
           const el = document.createElement('div');
           if (isDown) {
             el.className =
               'px-2 py-0.5 rounded-full bg-rose-600 border-2 border-white text-white text-[10px] font-mono font-semibold shadow-md cursor-pointer';
             el.innerText = `5G · ${nid.replace('RAN_', '')}`;
+          } else if (onBackup) {
+            el.className =
+              'px-2 py-0.5 rounded-full bg-amber-500 border-2 border-white text-white text-[10px] font-mono font-semibold shadow-md cursor-pointer';
+            el.innerText = `5G · ${nid.replace('RAN_', '')} · SAT`;
           } else {
             el.className =
               'w-2.5 h-2.5 rounded-full bg-indigo-500 border border-white dark:border-slate-950 shadow-sm hover:scale-125 transition-transform cursor-pointer';
           }
-          el.title = `${ninfo.name} (5G Site)`;
+          el.title = onBackup ? `${ninfo.name} (5G Site, on satellite backup)` : `${ninfo.name} (5G Site)`;
           const marker = new maplibregl.Marker({ element: el })
             .setLngLat([ninfo.lon, ninfo.lat])
             .setPopup(
