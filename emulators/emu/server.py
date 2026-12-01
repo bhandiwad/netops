@@ -303,7 +303,9 @@ async def _publish_alarms_to_kafka_and_webhook(
     if not skip_webhook:
         try:
             async with httpx.AsyncClient(timeout=4.0) as client:
-                await client.post(COPILOT_WEBHOOK_URL, json={"alarms": alarms})
+                token = os.getenv("NOC_INGEST_TOKEN", "")
+                headers = {"Authorization": f"Bearer {token}"} if token else {}
+                await client.post(COPILOT_WEBHOOK_URL, json={"alarms": alarms}, headers=headers)
         except Exception:
             pass
 

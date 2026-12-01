@@ -17,7 +17,7 @@ a `RootCauseHypothesis`.
 from __future__ import annotations
 
 from typing import Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CanonicalAlarm(BaseModel):
@@ -182,3 +182,19 @@ class LlmConfigPayload(BaseModel):
 
 class StormBenchmarkPayload(BaseModel):
     storm_size: int = 10000
+
+
+class NnmiIncident(BaseModel):
+    """One OpenText NNMi incident as forwarded northbound (extra NNMi fields are kept)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    name: str = Field(min_length=1)
+    sourceNodeName: str = Field(min_length=1)
+    severity: str = "MAJOR"
+
+
+class NnmiIncidentBatch(BaseModel):
+    """Batch of NNMi incidents; send a storm window together so it collapses to root causes."""
+
+    incidents: list[NnmiIncident] = Field(min_length=1, max_length=5000)

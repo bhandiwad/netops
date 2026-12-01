@@ -13,6 +13,8 @@ and partitions incoming alarms into **connected causal subgraphs**.
 """
 from __future__ import annotations
 
+import hashlib
+import re
 from typing import Any
 import networkx as nx
 
@@ -116,6 +118,42 @@ def _alarm_entity_keys(alarm: CanonicalAlarm) -> list[str]:
     return [k for k in keys if k]
 
 
+_UNSAFE_ID_CHARS = re.compile(r"[^A-Z0-9]+")
+
+
+def stable_cluster_id(anchor: str) -> str:
+    """Deterministic, URL-safe cluster id for an anchor resource.
+
+    The same anchor maps to the same id in every batch (so later alarms reach the
+    open incident), and a hash of the raw anchor keeps ids distinct when two long
+    resource names share a prefix or differ only in punctuation (`Gi0/1` vs `Gi0-1`).
+    """
+    readable = _UNSAFE_ID_CHARS.sub("-", anchor.upper()).strip("-")[:18].rstrip("-")
+    digest = hashlib.sha1(anchor.encode()).hexdigest()[:6].upper()
+    return f"{readable}-{digest}"
+
+
+def _device_down_edges(alarms: list[CanonicalAlarm], inv: dict[str, Any]) -> list[tuple[int, str]]:
+    """Join a device-down alarm to alarms on that router's own IP links in the same batch.
+
+    Core routers are deliberately not vertices of the dependency graph (one router would
+    merge every unrelated fault around it), so this narrow rule links a NodeDown only to
+    IP links that ended at that router and are themselves alarmed in this batch.
+    """
+    links_by_node: dict[str, set[str]] = {}
+    for ipl in inv.get("ip_links") or []:
+        ids = {ipl["id"], f"IPL-{ipl['node_b']}-{ipl['node_a']}"}
+        links_by_node.setdefault(ipl["node_a"], set()).update(ids)
+        links_by_node.setdefault(ipl["node_b"], set()).update(ids)
+    alarmed = {a.resource_id for a in alarms}
+    return [
+        (idx, link_id)
+        for idx, alm in enumerate(alarms)
+        if (alm.extra or {}).get("device_down")
+        for link_id in links_by_node.get(alm.node_id, ()) & alarmed
+    ]
+
+
 def cluster_alarms_by_dependency_graph(
     raw_alarms: list[dict[str, Any]],
     inv: dict[str, Any],
@@ -170,11 +208,13 @@ def cluster_alarms_by_dependency_graph(
         # only group alarms sharing the same scenario_id when `scenario_id` is not generic `"live_fault"`.
         if alm.scenario_id and alm.scenario_id not in ("live_fault", "concurrent_batch"):
             active_subgraph.add_edge(anchor, f"__SCEN_{alm.scenario_id}__")
+    for idx, link_id in _device_down_edges(parsed_alarms, inv):
+        active_subgraph.add_edge(f"__ALM_{idx}__", link_id)
 
     clusters: list[CausalCluster] = []
     cables_map = inv["cables"]
 
-    for comp_idx, comp_nodes in enumerate(nx.connected_components(active_subgraph)):
+    for comp_nodes in nx.connected_components(active_subgraph):
         comp_alarms = [
             parsed_alarms[int(n[6:-2])]
             for n in comp_nodes
@@ -190,10 +230,13 @@ def cluster_alarms_by_dependency_graph(
         # Pick deterministic anchor resource: lowest-layer physical resource first
         anchor_res = sorted(involved_cables)[0] if involved_cables else comp_alarms[0].resource_id
         scen = comp_alarms[0].scenario_id
+        # Scenario-tagged harness alarms keep their scenario name; everything else gets an id
+        # derived only from the anchor (unique within a batch: a shared anchor would have
+        # joined the components), so it is stable across batches.
         cluster_id = (
-            scen.upper().replace("_", "-")[:22]
+            scen.upper().replace("_", "-")[:18]
             if (scen and scen not in ("live_fault", "concurrent_batch"))
-            else f"{anchor_res.upper().replace('_', '-')[:18]}-{comp_idx + 1}"
+            else stable_cluster_id(anchor_res)
         )
 
         clusters.append(

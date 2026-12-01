@@ -473,7 +473,7 @@ def init_db() -> None:
             cur.execute(
                 """
                 SELECT atttypmod FROM pg_attribute
-                WHERE attrelid = 'runbooks'::regclass AND attname = 'embedding'
+                WHERE attrelid = to_regclass('runbooks') AND attname = 'embedding'
                 """
             )
             att = cur.fetchone()
